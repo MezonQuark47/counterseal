@@ -36,15 +36,13 @@ export async function saveKey(account: Address, secrets: Secrets, password: stri
 
 export async function unlockKey(account: Address, password: string): Promise<void> {
   const secrets = await unlock(account, password);
-  let key = secondKey(secrets.seed, account);
   if (secrets.next) {
     // the move to new words may have been finished elsewhere, or in a tab that was closed too early
     const next = secondKey(secrets.next, account);
     const entry = await readEntry(client, account);
     if (entry?.commitment === next.commitment) return saveKey(account, { seed: secrets.next }, password);
   }
-  key = secondKey(secrets.seed, account);
-  open.set({ ...open.get(), [account]: { ...secrets, key } });
+  open.set({ ...open.get(), [account]: { ...secrets, key: secondKey(secrets.seed, account) } });
 }
 
 export function lockKey(account: Address) {
