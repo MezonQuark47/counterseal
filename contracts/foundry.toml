@@ -1,0 +1,33 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "out"
+libs = ["lib", "node_modules"]
+solc_version = "0.8.39"
+evm_version = "cancun"
+optimizer = true
+# The signature kernels keep their lane constants as literals only at high runs.
+optimizer_runs = 1000000
+via_ir = true
+remappings = [
+  "@openzeppelin/=node_modules/@openzeppelin/",
+  "forge-std/=node_modules/forge-std/src/",
+  "solidity-pqc/=lib/solidity-pqc/",
+  "sstore2/=lib/sstore2/",
+  "InterfaceVerifier/=lib/InterfaceVerifier/",
+  "erc-8543/=lib/erc-8543/",
+]
+fs_permissions = [
+  { access = "read", path = "./lib/solidity-pqc/helpers" },
+  { access = "read", path = "./lib/erc-8543" },
+  { access = "read", path = "./test/vectors" },
+  { access = "read", path = "./out" },
+]
+
+[fuzz]
+runs = 256
+
+[invariant]
+runs = 48
+depth = 60
+fail_on_revert = false
