@@ -1,17 +1,17 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type AbiFunction, type Address, type Hex, encodeFunctionData, formatEther, hashTypedData, parseEther, toFunctionSelector } from "viem";
 import { guardAbi } from "../chain/abi.ts";
 import { example, label, parseArg, parseFunction, signature } from "../chain/args.ts";
 import { client } from "../chain/client.ts";
-import { explain } from "../chain/errors.ts";
+import { explain, orElse } from "../chain/errors.ts";
 import { sourceOf, writes } from "../chain/explorer.ts";
 import { type Call, executeCall, proposalId, signedBy } from "../chain/guard.ts";
 import { type Vote, castVote, dataOf, pack, randomHash } from "../chain/hand.ts";
 import { type GuardView, type Proposal, RUN_WINDOW, describe, readGuard, stateOf } from "../chain/look.ts";
-import { send } from "../chain/send.ts";
+import { send, sign } from "../chain/send.ts";
 import { openKey } from "../state/keys.ts";
 import { type Reading, useNow, useRead } from "../state/read.ts";
-import { useAccount, walletClient } from "../state/wallet.ts";
+import { useAccount } from "../state/wallet.ts";
 import { Desk } from "../ui/Desk.tsx";
 import { Press } from "../ui/Press.tsx";
 import { Funds, Unlock } from "../ui/Wallet.tsx";
@@ -50,7 +50,16 @@ export function GuardPage({ address }: { address: Address }) {
       {guard ? (
         <Inside guard={guard} reading={reading} />
       ) : (
-        <Sheet>{problem ? <p className="problem">{problem}</p> : <p>Opening the guard…</p>}</Sheet>
+        <Sheet>
+          {problem ? (
+            <>
+              <h1>The guard did not open</h1>
+              <p className="problem">{problem}</p>
+            </>
+          ) : (
+            <p>Opening the guard…</p>
+          )}
+        </Sheet>
       )}
     </Desk>
   );
@@ -60,6 +69,7 @@ function Inside({ guard, reading }: { guard: GuardView; reading: Reading<GuardVi
   const account = useAccount();
   const member = guard.members.find((m) => m.address === account);
   const [open, setOpen] = useState<Hex>();
+  const [asked, setAsked] = useState<Hex>();
   const names = guard.contracts.map((c) => c.name ?? short(c.address)).join(", ");
 
   return (
@@ -90,6 +100,7 @@ function Inside({ guard, reading }: { guard: GuardView; reading: Reading<GuardVi
                 proposal={p}
                 open={open === p.id}
                 onToggle={() => setOpen(open === p.id ? undefined : p.id)}
+                arrives={asked === p.id}
                 member={member?.address}
                 reload={reading.reload}
               />
@@ -105,6 +116,7 @@ function Inside({ guard, reading }: { guard: GuardView; reading: Reading<GuardVi
           onProposed={async (id) => {
             await reading.reload();
             setOpen(id);
+            setAsked(id);
           }}
         />
       ) : (
@@ -123,11 +135,17 @@ interface ActionProps {
   proposal: Proposal;
   open: boolean;
   onToggle: () => void;
+  /** Just asked for in this window, so it comes into view. */
+  arrives: boolean;
   member?: Address;
   reload: () => Promise<void>;
 }
 
-function Action({ guard, proposal: p, open, onToggle, member, reload }: ActionProps) {
+function Action({ guard, proposal: p, open, onToggle, arrives, member, reload }: ActionProps) {
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (arrives) row.current!.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [arrives]);
   const now = useNow();
   const { data: calls } = useRead(() => Promise.all(p.calls.map((call) => describe(client, call))), [p.id]);
   const state = stateOf(p, guard.time);
@@ -143,10 +161,10 @@ function Action({ guard, proposal: p, open, onToggle, member, reload }: ActionPr
   const later = () => setTimeout(() => void reload(), 900);
 
   return (
-    <li className="action" data-state={state}>
+    <li className="action" data-state={state} ref={row}>
       <button type="button" className="action-head" aria-expanded={open} onClick={onToggle}>
         <strong>{calls ? calls.map((c) => c.title).join(", then ") : "…"}</strong>
-        <span>{calls?.[0]?.args.map((a) => (a.value.length > 42 ? short(a.value) : a.value)).join(", ")}</span>
+        <span>{calls?.[0]?.args.map((a) => (a.value.startsWith("0x") && a.value.length > 14 ? short(a.value) : a.value)).join(", ")}</span>
         <em>{status}</em>
       </button>
       {open && (
@@ -184,12 +202,13 @@ function Action({ guard, proposal: p, open, onToggle, member, reload }: ActionPr
             {state === "waiting" && ` Anybody can carry it out after ${when(p.readyAt)}.`}
             {state === "done" && ` Carried out on ${when(p.executedAt)}.`}
             {state === "ready" && ` It has to happen before ${when(p.readyAt + RUN_WINDOW)}.`}
+            {state === "expired" && ` Nobody carried it out before ${when(p.readyAt + RUN_WINDOW)}. If you still want it, ask for it again.`}
             {p.skipsDelay && state !== "done" && " This function skips the wait."}
           </p>
           {state === "ready" && (
             <Press key="run" label="Carry it out" run={(say) => send(executeCall(guard.address, p.id), say)} onDone={later} note="Any wallet can do this. It needs no second key." />
           )}
-          {member && !approved && (state === "asking" || state === "expired") && (
+          {member && !approved && state === "asking" && (
             <VotePress key="approve" guard={guard.address} member={member} vote={{ what: "approve", id: p.id }} label="Approve it" onDone={later} />
           )}
           {member && approved && state !== "done" && <TakeBack guard={guard.address} member={member} id={p.id} onDone={later} />}
@@ -222,6 +241,7 @@ interface VotePressProps {
 /** A vote is two signatures. The wallet's is the transaction itself, or a signature that somebody else carries. */
 function VotePress({ guard, member, vote, label: text, onDone }: VotePressProps) {
   const [link, setLink] = useState("");
+  const [status, setStatus] = useState("");
   const [problem, setProblem] = useState("");
   const [copied, setCopied] = useState(false);
 
@@ -229,12 +249,13 @@ function VotePress({ guard, member, vote, label: text, onDone }: VotePressProps)
     setProblem("");
     try {
       const data = await dataOf(guard, vote!, member);
-      const wallet = await walletClient().signTypedData(data);
+      const wallet = await sign(data, setStatus);
       const by = signedBy(openKey(member).key, hashTypedData(data), wallet);
       setLink(`${location.origin}${location.pathname}#/carry/${pack({ guard, vote: vote!, by })}`);
     } catch (error) {
       setProblem(explain(error));
     }
+    setStatus("");
   };
 
   return (
@@ -259,8 +280,8 @@ function VotePress({ guard, member, vote, label: text, onDone }: VotePressProps)
       </Press>
       {!link && vote && (
         <p>
-          <button type="button" className="link" onClick={() => void signOnly()}>
-            Wallet empty? Only sign, and let somebody else send it
+          <button type="button" className="link" disabled={!!status} onClick={() => void signOnly()}>
+            {status || "Wallet empty? Only sign, and let somebody else send it"}
           </button>
         </p>
       )}
@@ -346,7 +367,20 @@ function NewAction({ guard, member, onProposed }: { guard: GuardView; member: Ad
           wide
         />
       )}
-      {fn && target && <Compose key={target + signature(fn)} guard={guard} member={member} target={target} fn={fn} onProposed={onProposed} />}
+      {fn && target && (
+        <Compose
+          key={target + signature(fn)}
+          guard={guard}
+          member={member}
+          target={target}
+          fn={fn}
+          onProposed={async (id) => {
+            await onProposed(id);
+            setPicked(undefined);
+            setWritten("");
+          }}
+        />
+      )}
     </Sheet>
   );
 }
@@ -400,12 +434,7 @@ function Compose({ guard, member, target, fn, onProposed }: ComposeProps) {
 
   const { data: rehearsal } = useRead(async () => {
     if (!call) return undefined;
-    try {
-      await client.call({ account: guard.address, to: call.target, data: call.data, value: call.value });
-      return { works: true };
-    } catch {
-      return { works: false };
-    }
+    return client.call({ account: guard.address, to: call.target, data: call.data, value: call.value }).then(() => ({ works: true }), orElse({ works: false }));
   }, [call?.data, call?.value]);
 
   const vote: Vote | undefined = call && { what: "propose", calls: [call], salt };
