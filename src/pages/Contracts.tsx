@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { type Address, getAddress, isAddress } from "viem";
+import type { Address } from "viem";
 import { practiceFactoryAbi } from "../chain/abi.ts";
+import { readAddress } from "../chain/args.ts";
 import { deployed } from "../chain/chain.ts";
 import { client } from "../chain/client.ts";
 import { nameOf } from "../chain/explorer.ts";
 import { adopt, createGuard, handOver } from "../chain/hand.ts";
-import { type GuardView, type Person, guardsOf, readGuard, readPerson, stateOf } from "../chain/look.ts";
+import { type Membership, type Person, guardsOf, readPerson, stateOf } from "../chain/look.ts";
 import { handsOutRoles, readLooseEnd, readOwner } from "../chain/owner.ts";
 import { send } from "../chain/send.ts";
 import { openKey } from "../state/keys.ts";
@@ -40,7 +41,7 @@ function Mine({ account, start }: { account: Address; start?: Address }) {
   const { data, problem, reload } = useRead(
     async () => {
       const [person, guards] = await Promise.all([readPerson(client, account), guardsOf(client, account)]);
-      return { person, guards: await Promise.all(guards.map((guard) => readGuard(client, guard))) };
+      return { person, guards };
     },
     [account],
     20,
@@ -67,7 +68,7 @@ function Mine({ account, start }: { account: Address; start?: Address }) {
   );
 }
 
-function GuardList({ account, guards }: { account: Address; guards: GuardView[] }) {
+function GuardList({ account, guards }: { account: Address; guards: Membership[] }) {
   return (
     <Sheet>
       <h1>Under two seals</h1>
@@ -85,6 +86,7 @@ function GuardList({ account, guards }: { account: Address; guards: GuardView[] 
                   <strong>{guard.contracts.length ? guard.contracts.map((c) => c.name ?? short(c.address)).join(", ") : "Holds nothing yet"}</strong>
                   <small>
                     {guard.threshold} of {guard.members.length} sign, then {span(guard.delay)} of waiting
+                    {!guard.own && ". Made by somebody else"}
                   </small>
                 </span>
                 <em>{waiting ? `${waiting} waiting for you` : "Quiet"}</em>
@@ -101,7 +103,7 @@ function GuardList({ account, guards }: { account: Address; guards: GuardView[] 
 
 interface HandOverProps {
   person: Person;
-  guards: GuardView[];
+  guards: Membership[];
   start?: Address;
   reload: () => Promise<void>;
 }
@@ -111,13 +113,13 @@ function HandOver({ person, guards, start, reload }: HandOverProps) {
   const [text, setText] = useState<string>(start ?? "");
   const [chosen, setChosen] = useState<Address | "new">();
   const [ended, setEnded] = useState<Address>();
-  const contract = isAddress(text.trim(), { strict: false }) ? getAddress(text.trim()) : undefined;
+  const { address: contract, problem: typo } = readAddress(text);
 
   const { data: practice, reload: findPractice } = useRead(
     () => client.readContract({ address: deployed.practiceFactory, abi: practiceFactoryAbi, functionName: "createdBy", args: [account] }),
     [account],
   );
-  const { data: found, reload: look } = useRead(
+  const { data: found, problem, reload: look } = useRead(
     async () => {
       if (!contract) return undefined;
       const [name, ownership, looseEnd, roles] = await Promise.all([
@@ -189,8 +191,8 @@ function HandOver({ person, guards, start, reload }: HandOverProps) {
 
   return (
     <Sheet>
-      <h1>{guards.length ? "Hand over another contract" : "Put a contract under two seals"}</h1>
-      <Field label="The contract" value={text} onChange={setText} placeholder="0x…" wide />
+      {guards.length ? <h2>Hand over another contract</h2> : <h1>Put a contract under two seals</h1>}
+      <Field label="The contract" value={text} onChange={setText} placeholder="0x…" problem={typo} wide />
       {!contract && (
         <>
           {practice && practice.length > 0 && (
@@ -212,7 +214,7 @@ function HandOver({ person, guards, start, reload }: HandOverProps) {
         </>
       )}
 
-      {contract && !found && <p>Asking who owns it…</p>}
+      {contract && !found && (problem ? <p className="problem">{problem}</p> : <p>Asking who owns it…</p>)}
       {contract && found && !found.owner && <p className="problem">There is no owner to replace. Counterseal guards contracts that have an owner() function.</p>}
       {contract && found?.owner && !mine && !holder && (
         <p className="problem">
@@ -258,6 +260,7 @@ function HandOver({ person, guards, start, reload }: HandOverProps) {
                 I, <Addr of={account} />, hand {name} <Addr of={contract} /> to the guard <Addr of={guard.address} />, which asks for {guard.threshold} of{" "}
                 {guard.members.length} members and then waits {span(guard.delay)}.
               </p>
+              {!guard.own && <Strangers guard={guard} account={account} name={name} />}
               <Press
                 key="hand"
                 label="Hand it over"
@@ -286,7 +289,11 @@ function HandOver({ person, guards, start, reload }: HandOverProps) {
                     ...guards.map((g) => ({
                       value: g.address,
                       text: `${g.threshold} of ${g.members.length} sign, ${span(g.delay)} of waiting`,
-                      note: g.contracts.length ? `Holds ${g.contracts.map((c) => c.name ?? short(c.address)).join(", ")}` : short(g.address),
+                      note: !g.own
+                        ? `made by somebody else, ${short(g.address)}`
+                        : g.contracts.length
+                          ? `Holds ${g.contracts.map((c) => c.name ?? short(c.address)).join(", ")}`
+                          : short(g.address),
                     })),
                     { value: "new" as const, text: "A new guard" },
                   ]}
@@ -306,6 +313,26 @@ function HandOver({ person, guards, start, reload }: HandOverProps) {
         </>
       )}
     </Sheet>
+  );
+}
+
+/** Anybody can make a guard and write you in, so the ones you did not make come with a warning. */
+function Strangers({ guard, account, name }: { guard: Membership; account: Address; name: string }) {
+  const others = guard.members.filter((member) => member.address !== account);
+  return (
+    <p className="problem">
+      You did not make this guard. {others.length === 1 ? "The other member is" : "The other members are"}{" "}
+      {others.map((member, i) => (
+        <span key={member.address}>
+          {i > 0 && ", "}
+          <Addr of={member.address} />
+        </span>
+      ))}
+      .{" "}
+      {others.length < guard.threshold
+        ? "Hand it over only if you know them."
+        : `${others.length === 1 ? "That member" : `Any ${guard.threshold === 1 ? "one" : guard.threshold} of them`} can do with ${name} what they like, without you.`}
+    </p>
   );
 }
 
@@ -335,9 +362,8 @@ function NewGuard({ person, onMade }: { person: Person; onMade: (guard: Address)
 
   const add = async () => {
     setProblem("");
-    const text = adding.trim();
-    if (!isAddress(text, { strict: false })) return setProblem("That is not an address.");
-    const address = getAddress(text);
+    const { address, problem: typo } = readAddress(adding);
+    if (!address) return setProblem(typo ?? "");
     if (members.includes(address)) return setProblem("That address is on the list already.");
     try {
       const other = await readPerson(client, address);
