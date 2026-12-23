@@ -45,7 +45,7 @@ export async function unlock(account: Address, password: string): Promise<Secret
     const iv = hexToBytes(box.iv) as BufferSource;
     plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, hexToBytes(box.data) as BufferSource));
   } catch {
-    throw new Error("That password does not open the key.");
+    throw new Error("That password does not open the key. If it is lost, your 24 words bring the key back under “My key”.");
   }
   return { seed: plain.slice(0, 32), next: plain.length === 64 ? plain.slice(32) : undefined };
 }

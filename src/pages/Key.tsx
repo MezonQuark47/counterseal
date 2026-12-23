@@ -9,11 +9,10 @@ import { activateCall } from "../chain/guard.ts";
 import { newWords, secondKey, wordsToSeed } from "../chain/keys.ts";
 import { type Person, readPerson } from "../chain/look.ts";
 import { announcedAt, moveToNewWords, registerCall, registerForCall, registerTypedData } from "../chain/registry.ts";
-import { type Say, send } from "../chain/send.ts";
+import { type Say, send, sign } from "../chain/send.ts";
 import { unlock } from "../chain/vault.ts";
 import { openKey, saveKey, useKey } from "../state/keys.ts";
 import { useNow, useRead } from "../state/read.ts";
-import { walletClient } from "../state/wallet.ts";
 import { Desk } from "../ui/Desk.tsx";
 import { Press } from "../ui/Press.tsx";
 import { Funds, Gate, Unlock } from "../ui/Wallet.tsx";
@@ -78,8 +77,7 @@ function Name({ person, onDone }: { person: Person; onDone: () => Promise<void> 
     // code runs in this wallet, so its own transaction would not count as its key's word
     const block = await client.getBlock();
     const typed = registerTypedData(key, seed, chainId, Number(block.timestamp));
-    say("Sign it in your wallet");
-    return send(registerForCall(typed, await walletClient().signTypedData(typed)), say);
+    return send(registerForCall(typed, await sign(typed, say)), say);
   };
 
   return (
@@ -128,6 +126,7 @@ function MakeKey({ account, title, replaces, onSaved }: MakeKeyProps) {
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const list = words.split(" ");
+  const ready = password.length >= 10 && password === again;
 
   const save = async (secret: string) => {
     setBusy(true);
@@ -226,7 +225,14 @@ function MakeKey({ account, title, replaces, onSaved }: MakeKeyProps) {
             <button type="button" className="button" disabled={busy} onClick={confirm}>
               {busy ? "Locking the words away" : "They match"}
             </button>
-            <button type="button" className="link" onClick={() => setStep("words")}>
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setProblem("");
+                setStep("words");
+              }}
+            >
               Show the words again
             </button>
           </div>
@@ -237,14 +243,21 @@ function MakeKey({ account, title, replaces, onSaved }: MakeKeyProps) {
           <p className="lead">Choose a password. It locks the key in this browser, and you type it whenever the key signs.</p>
           <div className="fields">
             <Field label="Password" type="password" value={password} onChange={setPassword} autoFocus hint="At least 10 characters" />
-            <Field label="Once more" type="password" value={again} onChange={setAgain} onEnter={() => void save(words)} />
+            <Field
+              label="Once more"
+              type="password"
+              value={again}
+              onChange={setAgain}
+              onEnter={() => ready && !busy && void save(words)}
+              problem={again.length >= password.length && password !== again ? "Not the same as the first" : undefined}
+            />
           </div>
           {problem && <p className="problem">{problem}</p>}
           <div className="row">
             <button
               type="button"
               className="button"
-              disabled={busy || password.length < 10 || password !== again}
+              disabled={busy || !ready}
               onClick={() => void save(words)}
             >
               {busy ? "Locking the key" : "Lock the key"}
@@ -268,7 +281,7 @@ function Named({ person, reload }: { person: Person; reload: () => Promise<void>
   const entry = person.entry!;
   const account = person.address;
   const { state, open } = useKey(account);
-  const [panel, setPanel] = useState<"try" | "words" | "move">();
+  const [panel, setPanel] = useState<"try" | "words" | "move" | "back">();
   const here = state === "locked" || (state === "open" && open?.key.commitment === entry.commitment);
   const show = (name: typeof panel) => setPanel(panel === name ? undefined : name);
 
@@ -314,10 +327,15 @@ function Named({ person, reload }: { person: Person; reload: () => Promise<void>
             <button type="button" className="link" onClick={() => show("move")}>
               Move to new words
             </button>
+            {state === "locked" && (
+              <button type="button" className="link" onClick={() => show("back")}>
+                I lost the password
+              </button>
+            )}
           </div>
         )}
       </Sheet>
-      {!here && <BringBack account={account} commitment={entry.commitment} />}
+      {(!here || (panel === "back" && state === "locked")) && <BringBack account={account} commitment={entry.commitment} arrives={here} />}
       {panel === "try" && here && <TryKey person={person} reload={reload} />}
       {panel === "words" && here && <CheckWords account={account} commitment={entry.commitment} />}
       {panel === "move" && here && <MoveWords account={account} nonce={entry.nonce} reload={reload} />}
@@ -325,7 +343,7 @@ function Named({ person, reload }: { person: Person; reload: () => Promise<void>
   );
 }
 
-function BringBack({ account, commitment }: { account: Address; commitment: Hex }) {
+function BringBack({ account, commitment, arrives }: { account: Address; commitment: Hex; arrives: boolean }) {
   const [words, setWords] = useState("");
   const [password, setPassword] = useState("");
   const [problem, setProblem] = useState("");
@@ -343,10 +361,17 @@ function BringBack({ account, commitment }: { account: Address; commitment: Hex 
     }
   };
   return (
-    <Sheet>
+    <Sheet arrives={arrives}>
       <h2>Bring the key to this browser</h2>
       <Field label="Your 24 words" value={words} onChange={setWords} long />
-      <Field label="A password for this browser" type="password" value={password} onChange={setPassword} hint="At least 10 characters" />
+      <Field
+        label="A password for this browser"
+        type="password"
+        value={password}
+        onChange={setPassword}
+        onEnter={() => password.length >= 10 && !busy && void bring()}
+        hint="At least 10 characters"
+      />
       {problem && <p className="problem">{problem}</p>}
       <div className="row">
         <button type="button" className="button" disabled={busy || password.length < 10} onClick={() => void bring()}>
