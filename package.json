@@ -1,0 +1,41 @@
+{
+  "name": "counterseal",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "local": "node scripts/local.ts",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "test:contracts": "cd contracts && node forge.mjs test --no-match-path \"test/vendor/*\"",
+    "test:registry": "cd contracts && node forge.mjs test --match-path \"test/vendor/*\" --evm-version prague --out out/prague --cache-path cache/prague",
+    "e2e": "node scripts/e2e.ts",
+    "contracts": "cd contracts && node forge.mjs build && cd .. && node scripts/abi.ts && node scripts/deploy.ts --dry",
+    "vectors": "node scripts/vectors.ts",
+    "survey": "node scripts/survey.ts",
+    "deploy": "node scripts/deploy.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/texturina": "^5.3.1",
+    "@noble/hashes": "^2.5.1",
+    "@noble/post-quantum": "^0.8.1",
+    "@scure/bip39": "^2.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "viem": "^2.58.15"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}
