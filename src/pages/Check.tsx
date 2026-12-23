@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { type Address, getAddress, isAddress } from "viem";
+import type { Address } from "viem";
+import { readAddress } from "../chain/args.ts";
 import { client } from "../chain/client.ts";
 import type { Source } from "../chain/explorer.ts";
 import { type GuardView, type Person, type Subject, lookUp } from "../chain/look.ts";
@@ -37,7 +38,7 @@ interface LookupProps {
 
 export function Lookup({ start, examples }: LookupProps) {
   const [text, setText] = useState<string>(start ?? "");
-  const address = isAddress(text.trim(), { strict: false }) ? getAddress(text.trim()) : undefined;
+  const { address, problem: typo } = readAddress(text);
   const { data, problem } = useRead(async () => (address ? lookUp(client, address) : undefined), [address]);
 
   useEffect(() => {
@@ -51,7 +52,7 @@ export function Lookup({ start, examples }: LookupProps) {
         value={text}
         onChange={setText}
         placeholder="0x…"
-        problem={text.trim() && !address ? "An address is 0x and 40 more characters." : undefined}
+        problem={typo}
         wide
       />
       {examples && !text && (
@@ -234,7 +235,8 @@ function OneKey({ name, contract, owner, source, looseEnd, mine }: OneKeyProps) 
   return (
     <Answer title="One key holds this contract" second={false}>
       <p>
-        {name} belongs to the wallet <Addr of={owner.address} />, and {owner.sent > 0 ? "that wallet's public key is on the chain already" : "nothing else"}.{" "}
+        {name} belongs to the wallet <Addr of={owner.address} />
+        {owner.sent > 0 && ", and that wallet's public key is on the chain already"}.{" "}
         {owner.entry && "The wallet has named a second key, but the contract does not ask for it yet."}
       </p>
       {rights.length > 0 && (
