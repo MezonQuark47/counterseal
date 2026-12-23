@@ -1,5 +1,19 @@
 // The steps of handing a contract to a guard, and of voting in one.
-import { type Address, type Hex, bytesToHex, hashTypedData } from "viem";
+import {
+  type Address,
+  type Hex,
+  bytesToHex,
+  concatHex,
+  decodeAbiParameters,
+  encodeAbiParameters,
+  getAddress,
+  hashTypedData,
+  hexToBytes,
+  numberToHex,
+  parseAbiParameters,
+  size,
+  sliceHex,
+} from "viem";
 import { guardFactoryAbi, keyringAbi } from "./abi.ts";
 import { deployed, qmsTestnet } from "./chain.ts";
 import { client } from "./client.ts";
@@ -109,23 +123,40 @@ export interface Parcel {
   by: SignedBy;
 }
 
-const withBigints = (_: string, value: unknown) => (typeof value === "bigint" ? { wei: value.toString() } : value);
-const backToBigints = (_: string, value: unknown) => {
-  const wei = (value as { wei?: unknown } | null)?.wei;
-  return typeof wei === "string" ? BigInt(wei) : value;
-};
+// A letter travels in a chat message, and Telegram cuts those after 4,096 characters. A second key's signature takes most
+// of that, so everything is packed as bytes: kind, guard, member, length of the wallet's signature, the two signatures,
+// and then the id of the action, or its salt and its calls.
+const kinds = ["propose", "approve", "withdraw"] as const;
+const KEY_SIGNATURE = 2420;
+const callsType = parseAbiParameters("(address target, uint256 value, bytes data)[]");
 
-export function pack(parcel: Parcel): string {
-  const bytes = new TextEncoder().encode(JSON.stringify(parcel, withBigints));
+export function pack({ guard, vote, by }: Parcel): string {
+  const bytes = hexToBytes(
+    concatHex([
+      numberToHex(kinds.indexOf(vote.what), { size: 1 }),
+      guard,
+      by.member,
+      numberToHex(size(by.wallet), { size: 2 }),
+      by.wallet,
+      by.key,
+      ...(vote.what === "propose" ? [vote.salt, encodeAbiParameters(callsType, [vote.calls])] : [vote.id]),
+    ]),
+  );
   return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 export function unpack(text: string): Parcel {
   try {
-    const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
-    const parcel = JSON.parse(new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0))), backToBigints) as Parcel;
-    if (!parcel.guard || !parcel.vote?.what || !parcel.by?.member) throw new Error();
-    return parcel;
+    const all = bytesToHex(Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
+    let at = 0;
+    const take = (length: number) => sliceHex(all, at, (at += length), { strict: true });
+    const what = kinds[Number(take(1))]!;
+    const [guard, member] = [getAddress(take(20)), getAddress(take(20))];
+    const by = { member, wallet: take(Number(take(2))), key: take(KEY_SIGNATURE) };
+    const id = take(32);
+    if (what === "propose") return { guard, by, vote: { what, salt: id, calls: decodeAbiParameters(callsType, sliceHex(all, at))[0] } };
+    if (!what || at !== size(all)) throw new Error();
+    return { guard, by, vote: { what, id } };
   } catch {
     throw new Error("This link is damaged. Ask for it again.");
   }

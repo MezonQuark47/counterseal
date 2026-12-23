@@ -3,6 +3,7 @@ import type { Address } from "viem";
 import { client } from "../chain/client.ts";
 import { type Parcel, unpack, voteCall } from "../chain/hand.ts";
 import { describe } from "../chain/look.ts";
+import { isGuard } from "../chain/owner.ts";
 import { send } from "../chain/send.ts";
 import { guardAbi } from "../chain/abi.ts";
 import { useRead } from "../state/read.ts";
@@ -51,6 +52,7 @@ function Letter({ account, parcel }: { account: Address; parcel: Parcel }) {
   const { guard, vote, by } = parcel;
   const [sent, setSent] = useState(false);
   const { data: calls, problem } = useRead(async () => {
+    if (!(await isGuard(client, guard))) throw new Error("This letter is for something that is not a guard made by Counterseal. Don't send it.");
     const list =
       vote.what === "propose"
         ? vote.calls
@@ -88,7 +90,7 @@ function Letter({ account, parcel }: { account: Address; parcel: Parcel }) {
       ) : (
         <>
           <Funds account={account} />
-          <Press label="Send it" run={(say) => send(voteCall(guard, vote, by), say)} onDone={() => setTimeout(() => setSent(true), 900)} note="You pay the gas, and nothing else." />
+          <Press label="Send it" disabled={!calls} run={(say) => send(voteCall(guard, vote, by), say)} onDone={() => setTimeout(() => setSent(true), 900)} note="You pay the gas, and nothing else." />
         </>
       )}
     </Sheet>
