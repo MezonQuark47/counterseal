@@ -97,14 +97,26 @@ export function stateOf(p: Proposal, time: GuardView["time"]): ProposalState {
   return p.skipsDelay || time >= p.readyAt ? "ready" : "waiting";
 }
 
-/** Guards that list `account` as a member, newest first. */
-export async function guardsOf(client: PublicClient, account: Address): Promise<Address[]> {
+/** A guard with this account in it. `own` is false if somebody else made it, and nobody needs your consent for that. */
+export type Membership = GuardView & { own: boolean };
+
+/** Guards that list `account` as a member: its own first, then those of others, each newest first. */
+export async function guardsOf(client: PublicClient, account: Address): Promise<Membership[]> {
   const factory = { address: deployed.guardFactory, abi: guardFactoryAbi } as const;
-  const all = await client.readContract({ ...factory, functionName: "guards" });
-  const mine = await Promise.all(
+  const [all, made] = await Promise.all([
+    client.readContract({ ...factory, functionName: "guards" }),
+    client.readContract({ ...factory, functionName: "createdBy", args: [account] }),
+  ]);
+  const listed = await Promise.all(
     all.map((guard) => client.readContract({ address: guard, abi: guardAbi, functionName: "isMember", args: [account] })),
   );
-  return all.filter((_, i) => mine[i]).reverse();
+  const guards = await Promise.all(
+    all
+      .filter((_, i) => listed[i])
+      .reverse()
+      .map(async (guard) => ({ ...(await readGuard(client, guard)), own: made.includes(guard) })),
+  );
+  return guards.sort((a, b) => Number(b.own) - Number(a.own));
 }
 
 export type Subject =
