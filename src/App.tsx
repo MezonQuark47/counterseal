@@ -49,7 +49,7 @@ export function App() {
   const address = isAddress(rest, { strict: false }) ? getAddress(rest) : undefined;
 
   useEffect(() => {
-    const name = pages.find(([id]) => id === page)?.[1] ?? { guard: "Guard", numbers: "Who uses it" }[page];
+    const name = pages.find(([id]) => id === page)?.[1] ?? { guard: "Guard", numbers: "Who uses it", carry: "A signed letter" }[page];
     document.title = name ? `${name} · Counterseal` : "Counterseal: a second key for your QMS address";
   }, [page]);
 
