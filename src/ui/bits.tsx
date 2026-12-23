@@ -168,13 +168,20 @@ export function Popover({ button, children }: { button: ReactNode; children: (cl
   useEffect(() => {
     if (!open) return;
     const away = (event: Event) => {
-      if (event instanceof globalThis.KeyboardEvent ? event.key === "Escape" : !box.current?.contains(event.target as Node)) setOpen(false);
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      box.current?.querySelector("button")?.focus();
     };
     document.addEventListener("pointerdown", away);
-    document.addEventListener("keydown", away);
+    document.addEventListener("focusin", away);
+    document.addEventListener("keydown", escape);
     return () => {
       document.removeEventListener("pointerdown", away);
-      document.removeEventListener("keydown", away);
+      document.removeEventListener("focusin", away);
+      document.removeEventListener("keydown", escape);
     };
   }, [open]);
   return (
