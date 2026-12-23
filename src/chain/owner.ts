@@ -2,6 +2,7 @@
 import { type Address, type PublicClient, getAddress, hexToBigInt, keccak256, parseAbi, stringToBytes, toHex, zeroAddress } from "viem";
 import { guardFactoryAbi } from "./abi.ts";
 import { deployed } from "./chain.ts";
+import { orElse } from "./errors.ts";
 import { accountKind } from "./registry.ts";
 
 const abi = parseAbi([
@@ -18,7 +19,7 @@ export interface Ownership {
 }
 
 export async function readOwner(client: PublicClient, address: Address): Promise<Ownership> {
-  const ask = (functionName: "owner" | "pendingOwner") => client.readContract({ address, abi, functionName }).catch(() => undefined);
+  const ask = (functionName: "owner" | "pendingOwner") => client.readContract({ address, abi, functionName }).catch(orElse(undefined));
   const [owner, pending] = await Promise.all([ask("owner"), ask("pendingOwner")]);
   return { owner, pendingOwner: pending === zeroAddress ? undefined : pending, twoSteps: pending !== undefined };
 }
@@ -28,7 +29,7 @@ export const isGuard = (client: PublicClient, address: Address): Promise<boolean
 
 /** Rights given out one by one, as in OpenZeppelin's AccessControl. An owner() says nothing about those. */
 export const handsOutRoles = (client: PublicClient, address: Address): Promise<boolean> =>
-  client.readContract({ address, abi, functionName: "supportsInterface", args: ["0x7965db0b"] }).catch(() => false);
+  client.readContract({ address, abi, functionName: "supportsInterface", args: ["0x7965db0b"] }).catch(orElse(false));
 
 // ------------------------------------------------------------------ proxies, as laid down in ERC-1967
 
