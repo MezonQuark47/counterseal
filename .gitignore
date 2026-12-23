@@ -1,0 +1,11 @@
+node_modules/
+dist/
+contracts/out/
+contracts/cache/
+scene/build/
+__pycache__/
+
+# keys and the throwaway chain
+.secrets/
+.env*
+*.local.json

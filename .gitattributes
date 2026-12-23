@@ -1,0 +1,5 @@
+# The contract addresses follow from the exact source, so line endings must not change with the computer.
+* text=auto eol=lf
+*.webp binary
+*.png binary
+*.jpg binary
