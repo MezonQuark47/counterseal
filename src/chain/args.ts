@@ -1,4 +1,13 @@
-import { type AbiFunction, type AbiParameter, getAddress, isAddress, isHex, parseAbiItem, size } from "viem";
+import { type AbiFunction, type AbiParameter, type Address, getAddress, isAddress, isHex, parseAbiItem, size } from "viem";
+
+/** Capital letters in an address are a checksum, so most typos show. */
+export function readAddress(text: string): { address?: Address; problem?: string } {
+  const value = text.trim();
+  if (!value) return {};
+  if (!isAddress(value, { strict: false })) return { problem: "An address is 0x and 40 more characters." };
+  if (!isAddress(value)) return { problem: "There is a typo in this address: its capital letters don't fit." };
+  return { address: getAddress(value) };
+}
 
 /** Turns what somebody typed into the value a contract expects, or throws a sentence they can act on. */
 export function parseArg(param: AbiParameter, text: string): unknown {
@@ -20,8 +29,9 @@ export function parseArg(param: AbiParameter, text: string): unknown {
     throw new Error(`${label(param)} is true or false`);
   }
   if (param.type === "address") {
-    if (!isAddress(value, { strict: false })) throw new Error(`${label(param)} is not an address`);
-    return getAddress(value);
+    const { address, problem } = readAddress(value);
+    if (!address) throw new Error(problem ?? `${label(param)} is empty`);
+    return address;
   }
   if (/^u?int/.test(param.type)) {
     if (!/^-?(\d+|0x[0-9a-f]+)$/i.test(value)) throw new Error(`${label(param)} is a whole number`);

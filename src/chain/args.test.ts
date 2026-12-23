@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { parseArg, parseFunction, signature } from "./args.ts";
+import { parseArg, parseFunction, readAddress, signature } from "./args.ts";
 
 const p = (type: string, name = "x", components?: unknown) => ({ type, name, components }) as never;
 
@@ -18,8 +18,17 @@ test("refuses what would not fit", () => {
   expect(() => parseArg(p("uint8", "fee"), "256")).toThrow("fee does not fit in uint8");
   expect(() => parseArg(p("uint256"), "1.5")).toThrow("whole number");
   expect(() => parseArg(p("uint256"), "-1")).toThrow("does not fit");
-  expect(() => parseArg(p("address"), "0x12")).toThrow("not an address");
+  expect(() => parseArg(p("address"), "0x12")).toThrow("40 more characters");
   expect(() => parseArg(p("bytes4"), "0x12")).toThrow("4 bytes");
+});
+
+test("notices a typo in an address", () => {
+  const address = "0x099108325C83978ABc37f4B29ec6223Eb058b7A4";
+  expect(readAddress(` ${address} `)).toEqual({ address });
+  expect(readAddress(address.toLowerCase())).toEqual({ address });
+  expect(readAddress("")).toEqual({});
+  expect(readAddress(address.replace("b7A4", "b7A5")).problem).toContain("typo");
+  expect(() => parseArg(p("address"), address.replace("0x09", "0x08"))).toThrow("typo");
 });
 
 test("lists and tuples, without losing digits", () => {
