@@ -6,14 +6,18 @@ const DOWN = 16; // the still on which the matrix sits in the wax
 const LAST = 35;
 const address = (i: number) => `${import.meta.env.BASE_URL}scene/press/${String(i).padStart(2, "0")}.webp`;
 
-const pictures: Promise<HTMLImageElement>[] = [];
+// what the press does must not depend on its pictures, so one that fails to load is left out
+const pictures: Promise<HTMLImageElement | undefined>[] = [];
 const load = (i: number) =>
   (pictures[i] ??= (async () => {
     const picture = new Image();
     picture.src = address(i);
     await picture.decode();
     return picture;
-  })());
+  })().catch(() => {
+    delete pictures[i];
+    return undefined;
+  }));
 const loadAll = () => Promise.all(Array.from({ length: LAST + 1 }, (_, i) => load(i)));
 
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -40,7 +44,7 @@ export function Press({ label, note, disabled, run, onDone, children }: Props) {
     at.current = i;
     const picture = await load(i);
     const context = canvas.current?.getContext("2d");
-    if (!context || at.current !== i) return;
+    if (!picture || !context || at.current !== i) return;
     context.clearRect(0, 0, picture.width, picture.height);
     context.drawImage(picture, 0, 0);
   }, []);
