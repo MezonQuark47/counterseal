@@ -10,6 +10,7 @@
   --wax-light: #205c40;
   --rust: #87320f;
   --edge: clamp(48px, 5vw, 110px);
+  --side: clamp(92px, 6.6vw, 126px);
 }
 
 * {
@@ -196,7 +197,7 @@ a.button.brass:hover {
 }
 
 .top nav a {
-  color: var(--bone-soft);
+  color: #ddd5c3;
   text-decoration: none;
 }
 
@@ -352,7 +353,7 @@ a.button.brass:hover {
 .desk {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1130px) minmax(250px, 430px);
+  grid-template-columns: minmax(0, 1130px) clamp(290px, 25vw, 430px);
   gap: 0 56px;
   min-height: 100vh;
   padding: 120px var(--edge) 140px calc(var(--edge) - 34px);
@@ -363,21 +364,27 @@ a.button.brass:hover {
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: url("/scene/desk.webp") right bottom / cover;
+  /* from the top: in a short window the rope would otherwise move up into the text */
+  background: url("/scene/desk.webp") right top / cover;
 }
 
 .desk aside {
   align-self: start;
   display: grid;
-  gap: 18px;
-  padding-top: 62px;
+  gap: clamp(13px, 0.94vw, 18px);
+  padding-top: clamp(40px, 3.2vw, 62px);
   color: #ddd5c3;
+  font-size: clamp(16.5px, 1vw, 19px);
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
 }
 
 .desk aside h2 {
   color: var(--bone);
-  font-size: 30px;
+  font-size: clamp(26px, 1.56vw, 30px);
+}
+
+.desk aside a {
+  white-space: nowrap;
 }
 
 .desk aside .warning {
@@ -388,7 +395,7 @@ a.button.brass:hover {
   position: relative;
   scroll-margin: 60px;
   min-height: 480px;
-  padding: 104px 130px 112px 124px;
+  padding: 104px calc(var(--side) + 4px) 112px var(--side);
   border: 1px solid transparent;
   border-image: none 240 fill / 160px / 0 stretch;
   /* on screens scaled to 125 or 150 percent a hairline opens between the slices: let vellum show through it, not the desk */
@@ -458,7 +465,10 @@ a.button.brass:hover {
   font-variant-numeric: lining-nums tabular-nums;
 }
 
+/* small to read, large enough to hit */
 .addr .link {
+  margin: -4px -5px;
+  padding: 4px 5px;
   color: var(--ink-soft);
   font-size: 0.72em;
 }
@@ -602,6 +612,10 @@ aside .place {
   margin-top: 30px;
 }
 
+.choice + h2 {
+  margin-top: 38px;
+}
+
 .choice legend {
   margin-bottom: 10px;
   color: var(--ink-soft);
@@ -695,7 +709,7 @@ aside .place {
   display: flex;
   align-items: center;
   min-height: 330px;
-  margin: 6px -40px -46px -84px;
+  margin: 6px calc(var(--side) * -0.32) -46px calc(var(--side) * -0.67);
 }
 
 .press canvas {
@@ -810,6 +824,7 @@ aside .place {
   display: flex;
   align-items: center;
   gap: 8px;
+  white-space: nowrap;
 }
 
 .action-head {
@@ -938,7 +953,7 @@ pre code {
 
 .figure {
   color: var(--bone);
-  font-size: 92px;
+  font-size: clamp(70px, 4.8vw, 92px);
   font-weight: 420;
   letter-spacing: -0.02em;
   line-height: 1;
@@ -987,6 +1002,8 @@ pre code {
 }
 
 .given .link {
+  margin: -5px;
+  padding: 5px;
   color: var(--ink-soft);
   font-size: 15px;
 }
