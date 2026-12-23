@@ -10,15 +10,18 @@ import { Addr, Field, Popover, Sheet, short } from "./bits.tsx";
 
 export function WalletList({ onDone }: { onDone?: () => void }) {
   const wallets = found.use();
+  const [asking, setAsking] = useState("");
   const [problem, setProblem] = useState("");
   const pick = async (wallet: FoundWallet) => {
     setProblem("");
+    setAsking(wallet.id);
     try {
       await connect(wallet);
       onDone?.();
     } catch (error) {
       setProblem(explain(error));
     }
+    setAsking("");
   };
   if (wallets.length === 0) return <p>No wallet found in this browser. MetaMask, Rabby and other Ethereum wallets work.</p>;
   return (
@@ -27,7 +30,7 @@ export function WalletList({ onDone }: { onDone?: () => void }) {
         <li key={wallet.id}>
           <button type="button" onClick={() => void pick(wallet)}>
             {wallet.icon && <img src={wallet.icon} alt="" width={28} height={28} />}
-            {wallet.name}
+            {asking === wallet.id ? `Answer in ${wallet.name}` : wallet.name}
           </button>
         </li>
       ))}
@@ -61,6 +64,15 @@ export function WalletButton() {
 function AccountMenu({ account, elsewhere, close }: { account: Address; elsewhere: boolean; close: () => void }) {
   const { data: balance } = useRead(() => client.getBalance({ address: account }), [account], 15);
   const { state } = useKey(account);
+  const [problem, setProblem] = useState("");
+  const move = async () => {
+    setProblem("");
+    try {
+      await switchToQms();
+    } catch (error) {
+      setProblem(explain(error));
+    }
+  };
   return (
     <>
       <p>
@@ -74,10 +86,11 @@ function AccountMenu({ account, elsewhere, close }: { account: Address; elsewher
         </a>
       </p>
       {elsewhere && (
-        <button type="button" className="button small" onClick={() => void switchToQms().catch(() => {})}>
+        <button type="button" className="button small" onClick={() => void move()}>
           Switch to QMS testnet
         </button>
       )}
+      {elsewhere && problem && <p className="problem">{problem}</p>}
       {state === "open" && (
         <button type="button" className="link" onClick={() => lockKey(account)}>
           Lock my second key
