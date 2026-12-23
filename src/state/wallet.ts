@@ -1,6 +1,7 @@
 import { type Address, type EIP1193Provider, createWalletClient, custom, getAddress, numberToHex } from "viem";
 import { qmsTestnet } from "../chain/chain.ts";
 import { rpcUrl } from "../chain/client.ts";
+import { wasRejected } from "../chain/errors.ts";
 import { store } from "./store.ts";
 
 export interface FoundWallet {
@@ -33,7 +34,7 @@ export function lookForWallets() {
   const offer = (wallet: FoundWallet) => {
     if (found.get().some((w) => w.id === wallet.id)) return;
     found.set([...found.get(), wallet]);
-    if (localStorage.getItem(remembered) === wallet.id && !connection.get().account) void connect(wallet, false);
+    if (localStorage.getItem(remembered) === wallet.id && !connection.get().account) connect(wallet, false).catch(() => {});
   };
   window.addEventListener("eip6963:announceProvider", (event) => {
     const { info, provider } = (event as CustomEvent).detail;
@@ -79,10 +80,12 @@ export async function switchToQms(): Promise<void> {
   const { wallet } = connection.get();
   if (!wallet) return;
   const chainId = numberToHex(qmsTestnet.id);
+  const ask = () => wallet.provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
+  const where = async () => Number(await wallet.provider.request({ method: "eth_chainId" }));
   try {
-    await wallet.provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
+    await ask();
   } catch (problem) {
-    if ((problem as { code?: number }).code === 4001) throw problem;
+    if (wasRejected(problem)) throw problem;
     await wallet.provider.request({
       method: "wallet_addEthereumChain",
       params: [
@@ -95,8 +98,12 @@ export async function switchToQms(): Promise<void> {
         },
       ],
     });
+    // some wallets add a network and stay where they are
+    if ((await where()) !== qmsTestnet.id) await ask();
   }
-  connection.set({ ...connection.get(), chainId: Number(await wallet.provider.request({ method: "eth_chainId" })) });
+  const now = await where();
+  connection.set({ ...connection.get(), chainId: now });
+  if (now !== qmsTestnet.id) throw new Error("Your wallet is still on another network. Switch it to QMS Testnet and try again.");
 }
 
 export function walletClient() {
