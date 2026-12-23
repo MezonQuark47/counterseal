@@ -1,4 +1,16 @@
-import { BaseError, ContractFunctionRevertedError, type Hex, UserRejectedRequestError, decodeErrorResult, parseAbi } from "viem";
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  ExecutionRevertedError,
+  type Hex,
+  HttpRequestError,
+  RpcRequestError,
+  TimeoutError,
+  UserRejectedRequestError,
+  WaitForTransactionReceiptTimeoutError,
+  decodeErrorResult,
+  parseAbi,
+} from "viem";
 
 const sentences: Record<string, string> = {
   AlreadyRegistered: "This address already has this second key.",
@@ -14,7 +26,7 @@ const sentences: Record<string, string> = {
   NotAMember: "Only a member of this guard can do that.",
   BadWalletSignature: "The wallet's signature is missing or does not fit.",
   BadKeySignature: "The second key's signature does not fit. The key may have changed, or somebody voted in the meantime.",
-  BadThreshold: "The guard can't ask for more members than it has.",
+  BadThreshold: "A guard has 16 members at most, and can't ask for more signatures than it has members.",
   BadDelay: "The wait can be 30 days at most.",
   BadMember: "That address can't be a member, or it is listed twice.",
   KeyNotActive: "One of the members has not put its second key to use on QMS yet.",
@@ -48,23 +60,52 @@ const fromCall = (reason: Hex): string => {
   }
 };
 
+const codeOf = (error: unknown) => (error as { code?: number } | null)?.code;
+
 export const wasRejected = (error: unknown): boolean =>
-  (error as { code?: number }).code === 4001 ||
-  (error instanceof BaseError && error.walk((e) => e instanceof UserRejectedRequestError) !== null);
+  codeOf(error) === 4001 || (error instanceof BaseError && error.walk((e) => e instanceof UserRejectedRequestError) !== null);
+
+const refusal = (error: BaseError) =>
+  error.walk((e) => e instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | null;
+
+/** A contract can also stop without a revert. QMS then answers "EVM error: InvalidJump" or "out of gas: …". */
+const brokeOff = (error: BaseError) => /^(EVM error|out of gas)/i.test(error.details);
+
+/** The node failed, which says nothing about the contract it was asked about. */
+export const unanswered = (error: unknown): boolean =>
+  error instanceof BaseError &&
+  !brokeOff(error) &&
+  error.walk((e) => e instanceof ContractFunctionRevertedError || e instanceof ExecutionRevertedError) === null &&
+  error.walk((e) => e instanceof HttpRequestError || e instanceof TimeoutError || e instanceof RpcRequestError) !== null;
+
+/** For `catch`: `none` if a contract does not have what it was asked for. */
+export const orElse =
+  <T>(none: T) =>
+  (error: unknown): T => {
+    if (unanswered(error)) throw error;
+    return none;
+  };
 
 /** One sentence somebody can act on. */
 export function explain(error: unknown): string {
   if (wasRejected(error)) return "You said no in your wallet. Nothing was sent.";
+  if (codeOf(error) === -32002) return "Your wallet is asking you something already. Open it and answer there.";
+  if (error instanceof WaitForTransactionReceiptTimeoutError) {
+    return "Your transaction is on its way but not in a block yet. Look at it in your wallet before you try again.";
+  }
   if (error instanceof BaseError) {
-    const revert = error.walk((e) => e instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | null;
+    const revert = refusal(error);
     if (revert) {
       const name = revert.data?.errorName;
       if (name === "CallFailed") return fromCall(revert.data?.args?.[1] as Hex);
       return (name && sentences[name]) || (revert.reason ? `The contract refused: ${revert.reason}` : "The contract refused this.");
     }
+    if (brokeOff(error)) return "The contract refused this.";
     if (/insufficient funds/i.test(error.message)) return "This wallet has too little QMS for the gas.";
-    if (/fetch failed|HTTP request failed|timed out/i.test(error.message)) return "QMS testnet does not answer right now. Try again in a moment.";
-    return error.shortMessage;
+    if (unanswered(error)) return "QMS testnet does not answer right now. Try again in a moment.";
+    return error.details || error.shortMessage;
   }
-  return error instanceof Error ? error.message : String(error);
+  // some wallets throw plain objects
+  const said = (error as { message?: unknown } | null)?.message ?? error;
+  return typeof said === "string" ? said : "That did not work. Try again.";
 }
